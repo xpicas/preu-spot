@@ -5,7 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
+    # Hores en UTC. OMIE publica el dia següent cap a les 13:00 hora peninsular.
     - cron: "*/10 10-13 * * *"
+    # Repàs diari de seguretat
     - cron: "17 21 * * *"
 
 permissions:
@@ -23,7 +25,7 @@ jobs:
     outputs:
       changed: ${{ steps.fetch.outputs.changed }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - name: Descarrega preus d'OMIE (avui i demà)
         id: fetch
@@ -44,14 +46,22 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
         with:
-          ref: ${{ github.ref }}
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          ref: ${{ github.ref }}   # agafa el commit de dades que s'acaba de fer
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: .
+      # Desplegament amb un reintent: els errors puntuals de l'API de Pages no fan fallar l'execució
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Espera abans de reintentar
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
